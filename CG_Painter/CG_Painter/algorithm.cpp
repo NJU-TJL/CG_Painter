@@ -194,15 +194,23 @@ void drawEllipse(int x,int y,int rx,int ry, PixelSet& myset)
     
     /* 先以原点(0,0)画，再平移；且以下仅需要在第一象限内考虑，其他三个象限可对称得到 */
     /* 椭圆区域1：切线斜率<=1 */
-    double p1= ry*ry - rx*rx*ry + rx*rx*0.25; //区域1的决策参量及其初始值
-    int xk=0,yk=ry;
-    while(2*ry*ry*xk<2*rx*rx*yk){
+    const int rx2 = rx * rx;
+    const int ry2 = ry * ry;
+    const int two_rx2 = 2 * rx2;
+    const int two_ry2 = 2 * ry2;
+    double p1 = ry2 - rx2 * ry + rx2 * 0.25; //区域1的决策参量及其初始值
+    int xk = 0, yk = ry;
+    int px = 0;
+    int py = two_rx2 * yk;
+    while(px < py){
         xk++;
+        px += two_ry2;
         if(p1<0){
-            p1+= (2*ry*ry*xk + ry*ry);
+            p1 += (px + ry2);
         }else{
             yk--;
-            p1+= (2*ry*ry*xk + ry*ry - 2*rx*rx*yk);
+            py -= two_rx2;
+            p1 += (px + ry2 - py);
         }
         if(flag){
             myset.add(xk,yk);myset.add(xk,-yk);myset.add(-xk,yk);myset.add(-xk,-yk);
@@ -212,14 +220,16 @@ void drawEllipse(int x,int y,int rx,int ry, PixelSet& myset)
         
     }
     /* 椭圆区域2：切线斜率>1 */
-	double p2 = ry * ry*(xk + 0.5)*(xk + 0.5) + 1.0*rx * rx*(yk - 1)*(yk - 1) - 1.0*rx*rx*ry*ry;
+	double p2 = ry2 * (xk + 0.5) * (xk + 0.5) + 1.0 * rx2 * (yk - 1) * (yk - 1) - 1.0 * rx2 * ry2;
     while(yk>1){ //循环到(rx,0)即可
         yk--;
+        py -= two_rx2;
         if(p2>0){
-            p2+= (-2*rx*rx*yk + rx*rx);
+            p2 += (-py + rx2);
         }else{
             xk++;
-            p2+= (2*ry*ry*xk -2*rx*rx*yk + rx*rx);
+            px += two_ry2;
+            p2 += (px - py + rx2);
         }
         if(flag){
             myset.add(xk,yk);myset.add(xk,-yk);myset.add(-xk,yk);myset.add(-xk,-yk);
@@ -234,14 +244,15 @@ void drawEllipse(int x,int y,int rx,int ry, PixelSet& myset)
 
 void rotatePoint(int &x, int &y, int xr, int yr, int r)
 {
-    double theta=r*PI/180.0;
-    int x1,y1,x2,y2;
-    x1=x-xr;
-    y1=y-yr;
-    x2=qRound(x1*cos(theta)-y1*sin(theta));
-    y2=qRound(x1*sin(theta)+y1*cos(theta));
-    x=x2+xr;
-    y=y2+yr;
+    const double theta = r * PI / 180.0;
+    const double c = cos(theta);
+    const double s = sin(theta);
+    const int x1 = x - xr;
+    const int y1 = y - yr;
+    const int x2 = qRound(x1 * c - y1 * s);
+    const int y2 = qRound(x1 * s + y1 * c);
+    x = x2 + xr;
+    y = y2 + yr;
 }
 //利用数学公式 cos=(a2+b2-c2)/2ab（c为对边）
 int getRotateR(int x1, int y1, int xr, int yr, int x2, int y2)
@@ -405,106 +416,160 @@ bool Liang_Barsky(int & x1, int & y1, int & x2, int & y2, int xmin, int ymin, in
 
 /*曲线部分*/
 /*Bezier曲线生成*/
-static double **P_x = nullptr; //中间计算过程需要用到的二维数组
-static double **P_y = nullptr; //中间计算过程需要用到的二维数组
-//获得参数u对应的离散点（函数调用前需要保证P已分配了足够的空间）
-Point getPoint_Bezier(double u, const vector<Point> &vertexs) {
-	//初始化
-	size_t n = vertexs.size();
-	for (size_t i = 0; i < n; i++) {
-		P_x[i][0] = vertexs[i].x;
-		P_y[i][0] = vertexs[i].y;
-	}
-	//依次降阶计算（类似动态规划的计算过程）
-	for (size_t r = 1; r < n; r++) {
-		for (size_t i = 0; i < n - r; i++) {
-			//P[i][r]=(1-u)*P[i][r-1]+u*P[i+1][r-1]; //递推式 - 关键
-			P_x[i][r] = (1 - u)*P_x[i][r - 1] + u * P_x[i + 1][r - 1]; //注：此出处计算应该全程使用double类型，最终取点的时候再取整，否则误差很大，曲线不够光滑
-			P_y[i][r] = (1 - u)*P_y[i][r - 1] + u * P_y[i + 1][r - 1];
-		}
-	}
-	return Point(qRound(P_x[0][n - 1]), qRound(P_y[0][n - 1]));
-}
 //决策步长
 double getStep(const vector<Point> &vertexs) {
 	double sum = 1;
 	for (size_t i = 1; i < vertexs.size(); i++) {
-		sum += sqrt((vertexs[i].x - vertexs[i - 1].x)*(vertexs[i].x - vertexs[i - 1].x) + (vertexs[i].y - vertexs[i - 1].y)*(vertexs[i].y - vertexs[i - 1].y));
+		double dx = vertexs[i].x - vertexs[i - 1].x;
+		double dy = vertexs[i].y - vertexs[i - 1].y;
+		sum += sqrt(dx * dx + dy * dy);
 	}
-	return 1 / (sum*1.5);
+	return 1 / (sum * 1.5);
 }
+#if defined(_MSC_VER)
+#define CG_RESTRICT __restrict
+#elif defined(__GNUC__) || defined(__clang__)
+#define CG_RESTRICT __restrict__
+#else
+#define CG_RESTRICT
+#endif
+
+// Helper for one non-aliasing De Casteljau reduction step
+static inline void deCasteljauStep(
+	const double * CG_RESTRICT sx,
+	const double * CG_RESTRICT sy,
+	double * CG_RESTRICT dx,
+	double * CG_RESTRICT dy,
+	size_t lim,
+	double om,
+	double u)
+{
+	for (size_t i = 0; i < lim; i++) {
+		dx[i] = om * sx[i] + u * sx[i + 1];
+		dy[i] = om * sy[i] + u * sy[i + 1];
+	}
+}
+
 //根据参数得出Bezier曲线
 void drawCurve_Bezier(const vector<Point> &vertexs, PixelSet &myset)
 {
-	size_t n = vertexs.size();
-	//分配空间
-	P_x = new double*[n];
-	P_y = new double*[n];
-	for (size_t i = 0; i < n; i++) {
-		P_x[i] = new double[n];
-		P_y[i] = new double[n];
-	}
+	const size_t n = vertexs.size();
+	if (n == 0) return;
 
 	//以一定步长生成曲线上的离散点
-	double STEP = getStep(vertexs);
-	for (double u = 0.0; u <= 1.0; u += STEP) {
-		Point temp = getPoint_Bezier(u, vertexs);
-		myset.add(temp.x, temp.y);
+	const double STEP = getStep(vertexs);
+	if (n == 1) {
+		for (double u = 0.0; u <= 1.0; u += STEP) {
+			myset.add(vertexs[0].x, vertexs[0].y);
+		}
+		return;
 	}
-	//释放空间
+	if (n == 3) {
+		const double x0 = vertexs[0].x, y0 = vertexs[0].y;
+		const double x1 = vertexs[1].x, y1 = vertexs[1].y;
+		const double x2 = vertexs[2].x, y2 = vertexs[2].y;
+		for (double u = 0.0; u <= 1.0; u += STEP) {
+			const double om = 1.0 - u;
+			const double ax = om * x0 + u * x1, ay = om * y0 + u * y1;
+			const double bx = om * x1 + u * x2, by = om * y1 + u * y2;
+			myset.add(qRound(om * ax + u * bx), qRound(om * ay + u * by));
+		}
+		return;
+	}
+	if (n == 4) {
+		const double x0 = vertexs[0].x, y0 = vertexs[0].y;
+		const double x1 = vertexs[1].x, y1 = vertexs[1].y;
+		const double x2 = vertexs[2].x, y2 = vertexs[2].y;
+		const double x3 = vertexs[3].x, y3 = vertexs[3].y;
+		for (double u = 0.0; u <= 1.0; u += STEP) {
+			const double om = 1.0 - u;
+			const double ax = om * x0 + u * x1, ay = om * y0 + u * y1;
+			const double bx = om * x1 + u * x2, by = om * y1 + u * y2;
+			const double cx = om * x2 + u * x3, cy = om * y2 + u * y3;
+			const double dx = om * ax + u * bx, dy = om * ay + u * by;
+			const double ex = om * bx + u * cx, ey = om * by + u * cy;
+			myset.add(qRound(om * dx + u * ex), qRound(om * dy + u * ey));
+		}
+		return;
+	}
+
+	// Ping-pong contiguous 1D working buffers (stack-allocated for n <= 64)
+	// preserve exact De Casteljau IEEE-754 order while enabling vectorization.
+	constexpr size_t kStackCap = 64;
+	double s_vx[kStackCap], s_vy[kStackCap];
+	double s_ax[kStackCap], s_ay[kStackCap];
+	double s_bx[kStackCap], s_by[kStackCap];
+	vector<double> heap_buf;
+	double *vx = s_vx, *vy = s_vy;
+	double *ax = s_ax, *ay = s_ay;
+	double *bx = s_bx, *by = s_by;
+	if (n > kStackCap) {
+		heap_buf.resize(6 * n);
+		vx = heap_buf.data();
+		vy = vx + n;
+		ax = vy + n;
+		ay = ax + n;
+		bx = ay + n;
+		by = bx + n;
+	}
 	for (size_t i = 0; i < n; i++) {
-		delete[] P_x[i];
-		delete[] P_y[i];
+		vx[i] = vertexs[i].x;
+		vy[i] = vertexs[i].y;
 	}
-	delete[] P_x;
-	delete[] P_y;
+
+	for (double u = 0.0; u <= 1.0; u += STEP) {
+		const double om = 1.0 - u;
+		const double *src_x = vx, *src_y = vy;
+		double *dst_x = ax, *dst_y = ay;
+		for (size_t r = 1; r < n; r++) {
+			deCasteljauStep(src_x, src_y, dst_x, dst_y, n - r, om, u);
+			src_x = dst_x;
+			src_y = dst_y;
+			dst_x = (src_x == ax) ? bx : ax;
+			dst_y = (src_y == ay) ? by : ay;
+		}
+		myset.add(qRound(src_x[0]), qRound(src_y[0]));
+	}
 }
 
 /*B-spline曲线*/
-int k = 3;
-int n = 0;
-double *u;
-vector<Point> P;
-//计算λ（约定0/0=0）
-double getLambda(int i, int r, double t) {
-	if (fabs(u[i + k - r] - u[i]) <= 1e-7) {
-		return 0;
-	}
-	else {
-		return (t - u[i]) / (u[i + k - r] - u[i]);
-	}
-}
-//使用de Boor Cox递推公式来分别递归计算点的x，y坐标
-double deBoorCox_X(int i, int r, double t) {
-	if (r == 0) return P[i].x;
-	else {
-		return getLambda(i, r, t)*deBoorCox_X(i, r - 1, t) + (1 - getLambda(i, r, t))*deBoorCox_X(i - 1, r - 1, t);
-	}
-}
-double deBoorCox_Y(int i, int r, double t) {
-	if (r == 0) return P[i].y;
-	else {
-		return getLambda(i, r, t)*deBoorCox_Y(i, r - 1, t) + (1 - getLambda(i, r, t))*deBoorCox_Y(i - 1, r - 1, t);
-	}
-}
-//根据参数得出B-spline曲线
+//根据参数得出B-spline曲线 (uniform quadratic B-spline, order k=3, knots u[i]=i)
 void drawCurve_Bspline(const vector<Point> &vertexs, PixelSet &myset) {
 	if (vertexs.size() <= 1) return;
-	//初始化
-	P = vertexs;
-	n = vertexs.size() - 1;
-	u = new double[n + k + 2];
-	for (int i = 0; i <= n + k + 1; i++) {
-		u[i] = i;
-	}
+	const int k = 3;
+	const int n = static_cast<int>(vertexs.size()) - 1;
 	//在区间u(k-1)~u(n+1)，分割区间计算
-	double step = 0.0005;
+	const double step = 0.0005;
 	for (int j = k - 1; j < n + 1; j++) {
-		for (double t = u[j]; t < u[j + 1]; t += step) {
-			int x = qRound(deBoorCox_X(j, k - 1, t));
-			int y = qRound(deBoorCox_Y(j, k - 1, t));
-			myset.add(x, y);
+		const double u_j = static_cast<double>(j);
+		const double u_jm1 = static_cast<double>(j - 1);
+		const double u_jp1 = static_cast<double>(j + 1);
+		const double x0 = vertexs[j - 2].x;
+		const double y0 = vertexs[j - 2].y;
+		const double x1 = vertexs[j - 1].x;
+		const double y1 = vertexs[j - 1].y;
+		const double x2 = vertexs[j].x;
+		const double y2 = vertexs[j].y;
+		for (double t = u_j; t < u_jp1; t += step) {
+			// Iterative de Boor evaluation for k=3 uniform knots u[i]=i:
+			// level r=1 divides by (u[i+2]-u[i])=2.0 (exact * 0.5),
+			// level r=2 divides by (u[j+1]-u[j])=1.0.
+			const double l1_j = (t - u_j) * 0.5;
+			const double l1_jm1 = (t - u_jm1) * 0.5;
+			const double l2 = t - u_j;
+			const double one_m_l1_j = 1.0 - l1_j;
+			const double one_m_l1_jm1 = 1.0 - l1_jm1;
+			const double one_m_l2 = 1.0 - l2;
+
+			const double x1_j = l1_j * x2 + one_m_l1_j * x1;
+			const double x1_jm1 = l1_jm1 * x1 + one_m_l1_jm1 * x0;
+			const double x = l2 * x1_j + one_m_l2 * x1_jm1;
+
+			const double y1_j = l1_j * y2 + one_m_l1_j * y1;
+			const double y1_jm1 = l1_jm1 * y1 + one_m_l1_jm1 * y0;
+			const double y = l2 * y1_j + one_m_l2 * y1_jm1;
+
+			myset.add(qRound(x), qRound(y));
 		}
 	}
-	delete[] u;
 }

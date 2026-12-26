@@ -4,7 +4,8 @@
 
 #include <QDebug>
 #include <QPainter> 
-#include<cassert>
+#include <cassert>
+#include <cmath>
 
 void PixelSet::paint(QImage *image)
 {
@@ -92,9 +93,15 @@ void Polygon::refresh()
 
 void Polygon::rotate(int x, int y, int r)
 {
-	size_t n = vertexs.size();
+	const double theta = r * PI / 180.0;
+	const double c = cos(theta);
+	const double s = sin(theta);
+	const size_t n = vertexs.size();
 	for (size_t i = 0; i < n; i++) {
-		rotatePoint(vertexs[i].x, vertexs[i].y, x, y, r);
+		const int x1 = vertexs[i].x - x;
+		const int y1 = vertexs[i].y - y;
+		vertexs[i].x = qRound(x1 * c - y1 * s) + x;
+		vertexs[i].y = qRound(x1 * s + y1 * c) + y;
 	}
 	refresh();
 }
@@ -124,9 +131,15 @@ void Ellipse::rotate(int ix, int iy, int ir)
 
 void Ellipse::rotate(int ir)
 {
-	size_t n = points.size();
+	const double theta = ir * PI / 180.0;
+	const double c = cos(theta);
+	const double s = sin(theta);
+	const size_t n = points.size();
 	for (size_t i = 0; i < n; i++) {
-		rotatePoint(points[i].x, points[i].y, x, y, ir);
+		const int x1 = points[i].x - x;
+		const int y1 = points[i].y - y;
+		points[i].x = qRound(x1 * c - y1 * s) + x;
+		points[i].y = qRound(x1 * s + y1 * c) + y;
 	}
 }
 
@@ -196,9 +209,15 @@ void FoldLine::paint(QImage * image)
 
 void FoldLine::rotate(int x, int y, int r)
 {
-	size_t n = vertexs.size();
+	const double theta = r * PI / 180.0;
+	const double c = cos(theta);
+	const double s = sin(theta);
+	const size_t n = vertexs.size();
 	for (size_t i = 0; i < n; i++) {
-		rotatePoint(vertexs[i].x, vertexs[i].y, x, y, r);
+		const int x1 = vertexs[i].x - x;
+		const int y1 = vertexs[i].y - y;
+		vertexs[i].x = qRound(x1 * c - y1 * s) + x;
+		vertexs[i].y = qRound(x1 * s + y1 * c) + y;
 	}
 }
 
